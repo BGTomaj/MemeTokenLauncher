@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solona Token Launch</title>
+  <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: sans-serif;
+      background: #111;
+      color: #eee;
+    }
+    .container {
+      max-width: 600px;
+      margin: auto;
+      background: #222;
+      padding: 1.5rem;
+      border-radius: 1rem;
+      box-sizing: border-box;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+    input, button {
+      width: 100%;
+      padding: 0.6rem;
+      margin: 0.3rem 0;
+      border-radius: 0.3rem;
+      border: none;
+      box-sizing: border-box;
+    }
+    button {
+      background: #8b5cf6;
+      color: white;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button.inactive {
+      background: #555;
+    }
+    .btn-grid {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .btn-grid button {
+      flex: 1;
+    }
+    .fee {
+      text-align: center;
+      margin: 0.5rem 0;
+      color: #ccc;
+    }
+    .wallet-status {
+      text-align: center;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+      color: #aaa;
+    }
+    .treasury {
+      font-size: 0.75rem;
+      color: #888;
+      text-align: center;
+      margin-top: 0.5rem;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Solona Token Launch 🚀</h1>
+
+    <div id="wallet-status" class="wallet-status">Wallet nincs csatlakoztatva</div>
+    <button id="connect-wallet">Wallet csatlakoztatása</button>
+
+    <input id="token-name" placeholder="Token neve" />
+    <input id="token-symbol" placeholder="Token szimbólum" />
+    <input id="token-decimals" type="number" placeholder="Tizedesek száma" value="9" />
+    <input id="token-supply" placeholder="Összkínálat" value="1000000000" />
+
+    <div class="btn-grid">
+      <button id="revoke-freeze" class="inactive">Revoke Freeze (+0.1 SOL)</button>
+      <button id="revoke-mint" class="inactive">Revoke Mint (+0.1 SOL)</button>
+      <button id="revoke-update" class="inactive">Revoke Update (+0.1 SOL)</button>
+    </div>
+
+    <div class="fee">Összes díj: <span id="fee-display">0.3 SOL</span></div>
+
+    <button id="send-payment">Fizetés indítása</button>
+
+    <div class="treasury">
+      A fizetés a következő címre történik:<br>
+      <code id="treasury-address">Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkgZ5jY5j7u3G</code>
+    </div>
+  </div>
+
+  <script>
+    const TREASURY_PUBLIC_KEY = new solanaWeb3.PublicKey("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkgZ5jY5j7u3G");
+    let walletConnected = false;
+    let walletPubkey = null;
+    let revokeFreeze = false;
+    let revokeMint = false;
+    let revokeUpdate = false;
+    const BASE_FEE_SOL = 0.3;
+    const OPTION_FEE_SOL = 0.1;
+
+    const updateFee = () => {
+      let sol = BASE_FEE_SOL;
+      if(revokeFreeze) sol += OPTION_FEE_SOL;
+      if(revokeMint) sol += OPTION_FEE_SOL;
+      if(revokeUpdate) sol += OPTION_FEE_SOL;
+      document.getElementById("fee-display").innerText = sol.toFixed(1) + " SOL";
+    };
+
+    const toggleButton = (id, state) => {
+      const btn = document.getElementById(id);
+      btn.classList.toggle("inactive", !state);
+    };
+
+    document.getElementById("revoke-freeze").onclick = () => { revokeFreeze = !revokeFreeze; toggleButton("revoke-freeze", revokeFreeze); updateFee(); };
+    document.getElementById("revoke-mint").onclick = () => { revokeMint = !revokeMint; toggleButton("revoke-mint", revokeMint); updateFee(); };
+    document.getElementById("revoke-update").onclick = () => { revokeUpdate = !revokeUpdate; toggleButton("revoke-update", revokeUpdate); updateFee(); };
+
+    document.getElementById("connect-wallet").onclick = async () => {
+      if(!window.solana || !window.solana.isPhantom) { alert("Phantom wallet nem található."); return; }
+      try {
+        const resp = await window.solana.connect();
+        walletConnected = true;
+        walletPubkey = resp.publicKey.toString();
+        document.getElementById("wallet-status").innerText = "Wallet: " + walletPubkey.slice(0,6) + "..." + walletPubkey.slice(-6);
+      } catch(e) { console.error(e); alert("Csatlakozás sikertelen"); }
+    };
+
+    document.getElementById("send-payment").onclick = async () => {
+      if(!walletConnected) { alert("Csatlakoztasd a walletet előbb."); return; }
+      const lamports = Math.round((BASE_FEE_SOL + (revokeFreeze?OPTION_FEE_SOL:0) + (revokeMint?OPTION_FEE_SOL:0) + (revokeUpdate?OPTION_FEE_SOL:0)) * 1e9);
+      const connection = new solanaWeb3.Connection(solanaWeb3.clusterApiUrl('mainnet-beta'), 'confirmed');
+      const tx = new solanaWeb3.Transaction().add(
+        solanaWeb3.SystemProgram.transfer({
+          fromPubkey: window.solana.publicKey,
+          toPubkey: TREASURY_PUBLIC_KEY,
+          lamports
+        })
+      );
+      tx.feePayer = window.solana.publicKey;
+      tx.recentBlockhash = (await connection.getRecentBlockhash()).blockhash;
+      try {
+        const signed = await window.solana.signAndSendTransaction(tx);
+        await connection.confirmTransaction(signed.signature, 'confirmed');
+        alert("Sikeres fizetés! Tranzakció: " + signed.signature);
+      } catch(e) { console.error(e); alert("Fizetés sikertelen"); }
+    };
+
+    updateFee();
+  </script>
+</body>
+</html>
